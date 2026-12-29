@@ -1,17 +1,19 @@
 import streamlit as st
 import copy
 import os
+import re
+import json
 import requests
+from datetime import datetime
 from dotenv import load_dotenv
 from app.handlers import save_uploaded_files
 from app.validator import validate_document_http
 from app.onboarding_checklist import ONBOARDING_CHECKLIST_TEMPLATE, update_checklist
 from app.db_utils import load_nursing_license_db, verify_nursing_license
-from app.chatbot import get_chatbot_response
-import re
-import json
-from datetime import datetime
-from .hr_utils import save_escalation
+from app.hr_utils import save_escalation
+
+# Load environment variables from .env
+load_dotenv()
 
 # Load nursing license DB once on app start
 nursing_license_db = load_nursing_license_db()
@@ -64,18 +66,15 @@ def upload_section():
                 doc_type = report.get("document_type", None)
                 allowed_fields = []
 
-                # Add database_check field if Nursing License
                 if doc_type in ONBOARDING_CHECKLIST_TEMPLATE:
                     allowed_fields = list(ONBOARDING_CHECKLIST_TEMPLATE[doc_type]["required_fields"].keys())
-                    if doc_type == "Nursing License":
-                        allowed_fields.append("database_check")  # To display DB verification
 
                 validation_results = report.get("validation", {})
                 extracted_info = report.get("extracted_info", {})
 
                 # Verify nursing license data against DB and update validation results
                 if doc_type == "Nursing License":
-                    is_valid, matched_record, mismatches = verify_nursing_license(extracted_info, nursing_license_db)
+                    is_valid, _, mismatches = verify_nursing_license(extracted_info, nursing_license_db)
                     if is_valid:
                         validation_results["database_check"] = {
                             "status": "PASS",
@@ -96,7 +95,7 @@ def upload_section():
 
                 # Collect failed issues with their notes for chatbot context
                 for key, result in validation_results.items():
-                    if result.get("status") != "PASS" and (allowed_fields is None or key in allowed_fields):
+                    if result.get("status") != "PASS" and key in allowed_fields:
                         all_failed_issues_with_notes[key] = result.get("notes", "No details provided.")
 
                 # Instead of rendering full report here, just show a brief status
@@ -124,14 +123,19 @@ def upload_section():
 def chatbot_panel():
     st.header("🧠 Chat with Onboarding Copilot")
 
-    # Friendly descriptions for common validation issues
+    # Friendly descriptions for validation fields defined in ONBOARDING_CHECKLIST_TEMPLATE
     ISSUE_DESCRIPTIONS = {
-        "name_mismatch": "The extracted name does not match the expected name on file.",
-        "dob_mismatch": "The date of birth did not match the expected record.",
-        "license_number_mismatch": "The license number provided does not match our records.",
-        "validity_date_mismatch": "The license expiry date appears to be invalid or expired.",
-        "field_missing": "One or more required fields are missing in the document.",
-        "database_check": "Verification against the official nursing license database failed."
+        "name": "The name field on the document is missing, unclear, or could not be verified.",
+        "date_of_birth": "The date of birth field is missing, unclear, or invalid.",
+        "license_number": "The license number field is missing, unclear, or invalid.",
+        "gender": "The gender field is missing or unclear.",
+        "to_practice_as": "The field of practice / role title is missing or unclear.",
+        "valid_until": "The license expiry date appears to be missing, invalid, or expired.",
+        "database_check": "Verification against the official nursing license database failed.",
+        "employee_name": "The employee name on the employment contract is missing or unclear.",
+        "start_date": "The start date on the employment contract is missing or unclear.",
+        "position": "The job position on the employment contract is missing or unclear.",
+        "signature": "The required signature on the employment contract is missing or unclear."
     }
 
     # Initialize session state
@@ -180,11 +184,11 @@ def chatbot_panel():
             "{\n"
             "  \"escalation\": {\n"
             "    \"name\": \"<user full name>\",\n"
-            "    \"issue\": \"<issue description>\",\n"
+            "    \"issue\": \"<issue description>\"\n"
             "  }\n"
             "}\n"
             "```\n"
-            "display the JSON object to the user in the chat UI; it is also for backend processing"
+            "Include the JSON block at the end of your reply for backend processing."
         )
 
         messages = [
@@ -247,5 +251,3 @@ def chatbot_panel():
         with st.chat_message("assistant"):
             st.markdown(user_friendly_response)
         st.session_state.chat_history.append({"role": "assistant", "content": user_friendly_response})
-
-chatbot_panel()

@@ -1,6 +1,5 @@
 import csv
 import os
-from datetime import datetime
 
 ISSUE_LOG_PATH = os.path.join(os.path.dirname(__file__), "..", "data_logs", "issue_log.csv")
 

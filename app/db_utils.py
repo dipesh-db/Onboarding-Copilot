@@ -1,4 +1,6 @@
 import json
+import re
+from datetime import datetime
 from pathlib import Path
 
 def load_nursing_license_db():
@@ -12,9 +14,6 @@ def load_nursing_license_db():
         data = json.load(f)
     return data
 
-import re
-from datetime import datetime
-
 def normalize_str(val):
     """Lowercase and remove all non-alphanumeric characters."""
     if not val:
@@ -26,7 +25,7 @@ def normalize_date(date_str):
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
         try:
             return datetime.strptime(date_str, fmt).date().isoformat()
-        except Exception:
+        except (ValueError, TypeError):
             continue
     return ""
 
@@ -45,13 +44,16 @@ def verify_nursing_license(extracted_info, db_data):
         dict: Mismatches with keys as field names and values as tuple (extracted_value, db_value).
     """
 
-    # Normalize extracted info fields
-    extracted_full_name = normalize_str(extracted_info.get("name") or extracted_info.get("full_name"))
+    # Normalize extracted info fields (retain raw values for mismatch reporting)
+    raw_full_name = extracted_info.get("name") or extracted_info.get("full_name")
+    raw_field_of_practice = extracted_info.get("to_practice_as") or extracted_info.get("field_of_practice")
+
+    extracted_full_name = normalize_str(raw_full_name)
     extracted_dob = normalize_date(extracted_info.get("date_of_birth", ""))
     extracted_license_num = normalize_str(extracted_info.get("license_number", ""))
     extracted_gender = normalize_str(extracted_info.get("gender", ""))
     extracted_valid_until = normalize_date(extracted_info.get("valid_until", ""))
-    extracted_field_of_practice = normalize_str(extracted_info.get("to_practice_as") or extracted_info.get("field_of_practice"))
+    extracted_field_of_practice = normalize_str(raw_field_of_practice)
 
     best_match = None
     best_mismatches = None
@@ -68,7 +70,7 @@ def verify_nursing_license(extracted_info, db_data):
         mismatches = {}
 
         if record_full_name != extracted_full_name:
-            mismatches["name"] = (extracted_info.get("name"), record.get("full_name"))
+            mismatches["name"] = (raw_full_name, record.get("full_name"))
         if record_dob != extracted_dob:
             mismatches["date_of_birth"] = (extracted_info.get("date_of_birth"), record.get("date_of_birth"))
         if record_license_num != extracted_license_num:
@@ -78,7 +80,7 @@ def verify_nursing_license(extracted_info, db_data):
         if record_valid_until != extracted_valid_until:
             mismatches["valid_until"] = (extracted_info.get("valid_until"), record.get("valid_until"))
         if record_field_of_practice != extracted_field_of_practice:
-            mismatches["field_of_practice"] = (extracted_info.get("field_of_practice"), record.get("field_of_practice"))
+            mismatches["field_of_practice"] = (raw_field_of_practice, record.get("field_of_practice"))
 
         if not mismatches:
             # Perfect match found

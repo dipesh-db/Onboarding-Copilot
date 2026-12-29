@@ -20,3 +20,4 @@ env/
 
 # Uploaded files or user data
 data/uploads/
+data_logs/
